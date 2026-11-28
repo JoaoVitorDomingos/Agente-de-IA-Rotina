@@ -1,0 +1,41 @@
+erDiagram
+    WEEKLY_LOGS ||--o{ WEEKLY_GAPS : "registra"
+    GAPS ||--o{ WEEKLY_GAPS : "ocorre_em"
+
+    WEEKLY_LOGS {
+        serial id PK
+        date week_start UK
+        date week_end UK
+        text resume
+        text action_plan
+        timestamptz created_at
+    }
+
+    GAPS {
+        serial id PK
+        text keyword UK
+        text summary_when
+        int occurrences
+        date last_week_end
+        timestamptz updated_at
+    }
+
+    WEEKLY_GAPS {
+        serial id PK
+        int weekly_log_id FK
+        int gap_id FK
+        text when_it_happened
+        boolean is_closed
+        text closing_action
+        timestamptz created_at
+    }
+
+    USER_TRAITS {
+        serial id PK
+        text trait_key
+        text description
+        boolean is_active
+        timestamptz learned_at
+        timestamptz ended_at
+        text end_reason
+    }
