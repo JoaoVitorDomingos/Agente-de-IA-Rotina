@@ -229,11 +229,7 @@ Finalize com uma frase filosófica/motivacional marcante sobre tempo e disciplin
 
 ## 3. `memory_write` — dados para persistência da memória
 
-O objeto `memory_write` reúne os dados estruturados que o n8n enviará à query `qry_write_agent_memory`. Ele deve conter somente os campos abaixo. As datas `week_start` e `week_end` **não devem ser geradas pela IA**: o workflow já possui esses valores e deve acrescentá-los antes de chamar a query.
-
 ### Contrato de escrita
-
-A query PostgreSQL continua recebendo o contrato JSONB original, com `week_start` e `week_end` adicionados pelo n8n. O objeto produzido pela IA tem esta estrutura:
 
 ```json
 {
@@ -275,13 +271,8 @@ A query PostgreSQL continua recebendo o contrato JSONB original, com `week_start
    - `is_active`: booleano; `true` para característica nova/atualizada que permanece válida, `false` para encerrar uma característica anterior.
    - `end_reason`: motivo objetivo quando `is_active = false`; use `null` quando `is_active = true`.
 5. Não inclua propriedades adicionais dentro de `week_gaps` ou `traits`.
-6. Não inclua `week_start`, `week_end` ou `is_test` em `memory_write`. As datas são responsabilidade do n8n; `is_test` pertence ao controle de execução do fluxo/query.
 7. Os arrays `week_gaps` e `traits` devem sempre estar presentes no output, mesmo quando vazios.
 8. A persistência é responsabilidade do n8n. Não afirme que gravou no banco.
-
-### Montagem do payload para PostgreSQL
-
-Antes de executar `qry_write_agent_memory`, o n8n deve montar o objeto JSONB esperado pela query, combinando as datas já calculadas no workflow com os campos de `memory_write`. Passe à query o objeto combinado, não o envelope completo da resposta do agente. Não tente calcular ou inferir as datas novamente a partir da auditoria.
 
 ### Estrutura completa esperada da resposta
 
