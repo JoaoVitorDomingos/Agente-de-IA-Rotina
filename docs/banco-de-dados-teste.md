@@ -27,7 +27,7 @@ A configuração está em `db/docker-compose.yml`. As credenciais são fornecida
 
 - Docker Engine ou Docker Desktop em execução.
 - Docker Compose v2.
-- Rede Docker `chronus-network), compartilhada com o container do n8n.
+- Rede Docker `chronus-network`, compartilhada com o container do n8n.
 - Uma senha local definida para o usuário do banco.
 
 A rede é declarada como externa no Compose. Se ainda não existir, crie-a uma única vez:
