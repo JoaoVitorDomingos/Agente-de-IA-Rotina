@@ -205,46 +205,7 @@ Mantém o histórico de características comportamentais aprendidas.
 
 ### Relacionamentos
 
-```mermaid
-erDiagram
-    WEEKLY_LOGS ||--o{ WEEKLY_GAPS : registra
-    GAPS ||--o{ WEEKLY_GAPS : aparece_em
-
-    WEEKLY_LOGS {
-        bigint id PK
-        date week_start
-        date week_end
-        text resume
-        text action_plan
-    }
-
-    GAPS {
-        bigint id PK
-        text keyword UK
-        text summary_when
-        integer occurrences
-        date last_week_end
-    }
-
-    WEEKLY_GAPS {
-        bigint id PK
-        bigint weekly_log_id FK
-        bigint gap_id FK
-        text when_it_happened
-        boolean is_closed
-        text closing_action
-    }
-
-    USER_TRAITS {
-        bigint id PK
-        text trait_key
-        text description
-        boolean is_active
-        timestamptz learned_at
-        timestamptz ended_at
-        text end_reason
-    }
-```
+O diagrama entidade-relacionamento está mantido como arquivo Mermaid no repositório: [`mermaid/memory-er.mmd`](../mermaid/memory-er.mmd).
 
 Índices adicionais são criados para ordenar semanas, consultar lacunas recorrentes, localizar relacionamentos semanais e filtrar/ordenar características.
 
