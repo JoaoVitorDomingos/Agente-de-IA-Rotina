@@ -1,2 +1,7 @@
-*.env
+# Certificades
 cert
+
+# Environment variables
+.env
+.env.*
+!.env.example
