@@ -3,7 +3,7 @@ erDiagram
     GAPS ||--o{ WEEKLY_GAPS : aparece_em
 
     WEEKLY_LOGS {
-        bigint id PK
+        bigserial id PK
         date week_start
         date week_end
         text resume
@@ -12,7 +12,7 @@ erDiagram
     }
 
     GAPS {
-        bigint id PK
+        bigserial id PK
         text keyword UK
         text summary_when
         integer occurrences
@@ -21,7 +21,7 @@ erDiagram
     }
 
     WEEKLY_GAPS {
-        bigint id PK
+        bigserial id PK
         bigint weekly_log_id FK
         bigint gap_id FK
         text when_it_happened
@@ -31,7 +31,7 @@ erDiagram
     }
 
     USER_TRAITS {
-        bigint id PK
+        bigserial id PK
         text trait_key
         text description
         boolean is_active
