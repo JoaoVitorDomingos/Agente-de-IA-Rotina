@@ -1,107 +1,83 @@
 # Fluxo Geral
 
-```mermaid
-flowchart LR
-    A((1. Trigger)) -->|Domingo 11:50| B[2. Cálculo de Datas]
-    B -->|Range Semanal| C[3. Conexão Notion]
-    C -->|Obter Rotinas| D1[Database 2: Rotina Diária]
-    C -->|Obter Resumos| D2[Database 3: Análise]
-    D1 --> E[4. Tratamento de Dados]
-    D2 --> E
+Este documento descreve os caminhos de execução observados nos workflows `Chronus - main.json` (produção) e `Chronus - Test.json` (teste). Os dois mantêm a mesma arquitetura de memória, mas possuem diferenças nos nós de cálculo de datas e nas conexões/funções de banco utilizadas.
 
-    B -->|Range / Contexto| M1[5. Leitura Memória qry_read_agent_memory]
-    M1 -->|JSON Memória| M2[6. Formatar Bloco Memória]
+## Visão geral
 
-    E -->|Payload Semana| F[7. Agente de IA Chronus]
-    M2 -->|Bloco Memória| F
+O fluxo possui uma etapa de preparação de contexto antes do agente e dois ramos de saída independentes depois do agente:
 
-    F -->|Relatório + Dados Memória| G[8. Gerador de PDF]
-    G -->|Mensagem + Anexo PDF| H[9. Telegram]
+1. **Preparação:** cálculo do período, consulta ao Notion, leitura da memória e montagem do contexto.
+2. **Ramo de relatório:** geração do PDF e envio da mensagem/anexo pelo Telegram.
+3. **Ramo de memória:** validação/preparação do objeto `memory_write` e persistência no PostgreSQL.
 
-    H -->|Entrega Concluída| M3[10. Preparar JSON Escrita]
-    M3 -->|JSON $1| M4[11. Escrita Memória qry_write_agent_memory]
+O ramo de memória parte diretamente da saída do AI Agent. Ele **não depende de uma conexão posterior ao envio do Telegram**. Portanto, a conclusão do envio não é uma condição explícita para executar a gravação.
 
-```
+[Diagrama Mermaid](../mermaid/fluxo-geral.mmd)
 
-[Diagrama](../mermaid/fluxo-geral.mmd)
+## 1. Disparo e cálculo de datas
 
----
+Os dois workflows exportados configuram o gatilho semanal para domingo às **09:50** (`triggerAtHour: 9`, `triggerAtMinute: 50`). O JSON exportado não define o fuso horário da instância n8n; o horário efetivo depende da configuração dessa instância.
 
-## 🛠️ Detalhamento das Etapas
+O intervalo analisado corresponde à semana definida pelos nós de cálculo de datas.
 
-### 1. Trigger (Disparo)
+- **Produção — `Chronus - main.json`:** usa o nó `Cálculo das Datas`.
+- **Teste — `Chronus - Test.json`:** usa `Normalizar datas`; o caminho manual também inclui `Datas Manuais`.
 
-- **Frequência:** Semanal, executado **todo domingo às 11:50**.
-- **Intervalo de Análise:** A semana anterior completa, cobrindo de **domingo passado até sábado (dia imediatamente anterior)**.
+Os nomes são diferentes e devem ser considerados ao reutilizar código entre os workflows.
 
-### 2. Cálculo Dinâmico de Datas (Ponto de Atenção)
+## 2. Busca e tratamento dos dados do Notion
 
-- **Função:** Nó de código (JavaScript/Code Node) executado antes da busca no Notion.
-- **Objetivo:** Calcular dinamicamente as variáveis de data inicial (`start_date`) e data final (`end_date`) formatadas (ISO 8601 / `YYYY-MM-DD`) para garantir que o filtro traga estritamente a semana correta sem puxar históricos desnecessários.
+O fluxo consulta os databases de rotina diária e análise semanal/diária no Notion. Os resultados são tratados e consolidados para formar o payload da semana enviado ao agente.
 
-### 3. Conexão e Busca no Notion (Estrutura Multi-Database)
+O tratamento mantém o contexto necessário para avaliar tarefas, observações e resumos diários, sem encaminhar indiscriminadamente toda a estrutura bruta retornada pela API.
 
-A busca realiza a extração do range de datas em **dois databases distintos**:
+## 3. Leitura e montagem da memória
 
-- **Database 2 (Rotina Diária):**
-  - **Retorno:** Múltiplos itens (todas as atividades individuais da semana).
-  - **Foco de Análise:** Tarefas programadas, horários, status de conclusão (`Concluído: Sim/Não`) e o **campo de texto "Observações"** (anotações de exceções e desvios).
+Antes da chamada do AI Agent, o fluxo executa a leitura da memória e prepara o contexto:
 
-- **Database 3 (Análise):**
-  - **Retorno:** **7 itens** (um item consolidado para cada dia da semana).
-  - **Foco de Análise:** Métrica de produtividade do dia, dados utilizados para os gráficos e o **Resumo Diário registrado na página**.
+1. Consulta `private.qry_read_agent_memory()`.
+2. Recebe um valor JSONB com as propriedades `recent_weeks`, `top_gaps` e `active_traits`.
+3. O nó `Contexto` combina o resultado da memória com os dados da semana.
+4. O contexto combinado é enviado ao AI Agent.
 
-### 4. Tratamento e Limpeza de Dados (Nó Intermediário)
+A leitura retorna até duas semanas recentes, até dez brechas recorrentes e as características ativas. Consulte [Estrutura de Dados para Queries](./estrutura-dados-queries.md) para o contrato completo.
 
-- **Função:** Filtro e formatador de JSON (Item Lists / Code Node).
-- **Objetivo:** Limpar a estrutura bruta da API do Notion, extraindo apenas o payload relevante para a IA, otimizando o consumo de tokens e evitando alucinações.
-- **Saída esperada:** Um JSON consolidado unindo as tarefas do Database 2 com seus respectivos resumos diários do Database 3.
+## 4. Agente de IA e saída estruturada
 
-### 5. Leitura de Memória
+O AI Agent recebe os dados da semana e a memória recuperada. O Structured Output Parser define três partes na resposta:
 
-- **Função:** Consulta estruturada no banco de dados (Supabase / PostgreSQL) executada antes da chamada do agente.
-- **Objetivo:** Recuperar as últimas semanas analisadas (checkpoint `resume`, plano de ação anterior e ocorrências/fechamento de brechas), as brechas mais recorrentes (`gaps`) e as características ativas do usuário (`user_traits`).
+- `mensagem_telegram`: texto da mensagem de entrega.
+- `relatorio_pdf_markdown`: conteúdo do relatório que será convertido em PDF.
+- `memory_write`: objeto estruturado para persistência, com `resume`, `action_plan`, `week_gaps` e `traits`.
 
-### 6. Formatar Bloco de Memória
+Os dois workflows exportados possuem o mesmo system prompt e o mesmo exemplo de saída estruturada.
 
-- **Função:** Nó de formatação no n8n.
-- **Objetivo:** Converter o retorno JSON da `qry_read_agent_memory` em um bloco de texto objetivo e enxuto para ser injetado no contexto do Chronus junto ao payload da semana.
+## 5. Ramo de relatório: PDF e Telegram
 
-### 7. Agente de IA (Chronus)
+A saída do AI Agent segue pelo ramo de relatório:
 
-Processa o histórico da semana e a memória recuperada para calcular duas métricas fundamentais:
+1. O Markdown é enviado ao serviço de geração de PDF.
+2. O fluxo recupera o arquivo gerado.
+3. O Telegram envia a mensagem e o PDF ao tópico configurado.
 
-- **Produtividade Pura:** Porcentagem fria de tarefas marcadas como concluídas no Database 2.
-- **Produtividade Real:** Cálculo qualitativo baseado na leitura das **Observações (DB 2)** e do **Resumo Diário (DB 3)**. A IA identifica se uma tarefa deixou de ser feita porque foi substituída por outra necessidade real, ajustando a métrica sem penalizar o usuário.
+Esse ramo representa a entrega do relatório. Ele não é o predecessor do ramo de memória.
 
-**Output da IA:**
+## 6. Ramo de memória: preparação e persistência
 
-1. **Resumo Geral da Semana** (visão macro).
-2. **Brechas de Procrastinação & Pontos de Falha** (horários ou padrões recorrentes de baixa execução).
-3. **Feedbacks Positivos** (reconhecimento de constância).
-4. **Sugestões e Ideias de Melhoria** para a próxima semana (plano de ação).
-5. **Dados Estruturados de Memória** para posterior persistência após a conclusão do fluxo.
+Em um ramo separado, a saída do agente segue para `Preparar Memória` e depois para o nó PostgreSQL de escrita.
 
-### 8. Geração do Documento PDF
+O script de preparação valida os campos do objeto `memory_write`, obtém o intervalo semanal e monta o parâmetro JSONB esperado pela função SQL.
 
-- **Função:** Nó de conversão (HTML to PDF / Markdown to PDF).
-- **Objetivo:** Receber a análise completa formatada em Markdown gerada pela IA e converter em um arquivo PDF binário para ser anexado ao envio.
+**Diferença entre os workflows:** o script versionado referencia o nó `Cálculo das Datas`, nome utilizado em produção. No workflow de teste, o nó correspondente é `Normalizar datas`; ao reutilizar o script nesse ambiente, ajuste a referência ou adapte o código para selecionar o nó correto.
 
-### 9. Telegram (Entrega)
+- **Produção:** o ramo usa `Salvar Memória` e a função `private.qry_write_agent_memory(p_data)`.
+- **Teste:** o workflow contém nós de banco de teste e nós específicos de função de teste. Verifique as conexões do JSON antes de executar: os nós com sufixo `DB & Fun Test` existem para validação isolada e não devem ser presumidos como parte do caminho conectado principal.
 
-- **Destino:** Grupo do Telegram configurado com **Tópicos (Supergrupo)**.
-- **Configuração do Nó:**
-- **Chat ID:** ID numérico do grupo (ex: `-100xxxxxxxxxx`).
-- **Message Thread ID:** ID específico do tópico/canal criado para o bot.
+A função SQL grava/atualiza o registro semanal, relaciona as brechas à semana e mantém o histórico de características. A recorrência de uma brecha só é incrementada quando a relação daquela brecha com a semana é nova.
 
-- **Entrega final:** Mensagem formatada no tópico informando a conclusão da análise + arquivo **PDF** anexado.
+## 7. Observações operacionais
 
-### 10. Preparar JSON de Escrita
-
-- **Função:** Nó de preparação/validação executado **somente após** o envio no Telegram ser concluído.
-- **Objetivo:** Montar o payload JSON estrito conforme o contrato da query (checkpoint semanal, plano de ação, brechas da semana, ações que fecharam brechas e características do usuário), sem depender de decisão do LLM sobre quando salvar e evitando gravações parciais em caso de falha nas etapas anteriores.
-
-### 11. Escrita de Memória
-
-- **Função:** Execução da query transacional no Supabase/PostgreSQL ao final do fluxo.
-- **Objetivo:** Persistir `weekly_logs`, atualizar/incrementar `gaps`, registrar as ocorrências em `weekly_gaps` e versionar/atualizar `user_traits` preservando o histórico.
+- Os ramos de relatório e memória partem do agente; não documente a escrita como uma etapa posterior ao Telegram.
+- A topologia representa ramos distintos no workflow. Não significa que o n8n os execute simultaneamente; a ordem efetiva segue a configuração de execução do workflow.
+- O horário 09:50 é o valor exportado no nó de agendamento, não uma afirmação sobre o horário local sem conhecer o fuso da instância.
+- Os detalhes de ambiente, funções SQL e validação de escrita estão em [Banco PostgreSQL de teste](./banco-de-dados-teste.md).
