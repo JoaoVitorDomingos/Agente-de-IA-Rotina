@@ -45,18 +45,18 @@ erDiagram
     }
 
     GAPS {
-        serial id PK
+        bigint id PK
         text keyword UK
         text summary_when
-        int occurrences
+        integer occurrences
         date last_week_end
         timestamptz updated_at
     }
 
     WEEKLY_GAPS {
         serial id PK
-        bigint weekly_log_id FK
-        bigint gap_id FK
+        bigbigint weekly_log_id FK
+        bigbigint gap_id FK
         text when_it_happened
         boolean is_closed
         text closing_action
@@ -104,7 +104,7 @@ Para manter a memória limpa, confiável e econômica em tokens ao longo do temp
 
 1. **Objetividade obrigatória:** relatórios inteiros ou textos longos não devem ser salvos na memória. Resumos, planos de ação, janelas de ocorrência (`when_it_happened`) e características devem ser armazenados sempre em frases curtas e objetivas.
 2. **Padronização de palavras-chave (`keyword`):** as brechas no catálogo `GAPS` utilizam identificadores curtos em `snake_case` (ex.: `atraso_acordar`, `distracao_tarde`). O agente recebe a lista atual no prompt e é instruído a reutilizar chaves existentes sempre que o padrão identificado for o mesmo.
-3. **Janela de leitura limitada:** o prompt recebe apenas as **últimas 2 a 3 semanas** completas, o **Top 10 brechas mais recorrentes** e apenas as **características ativas** (`is_active = true`), evitando estourar o contexto ou poluir o raciocínio com histórico antigo irrelevante.
+3. **Janela de leitura limitada:** o prompt recebe apenas as **últimas 2 semanas** completas, o **Top 10 brechas mais recorrentes** e apenas as **características ativas** (`is_active = true`), evitando estourar o contexto ou poluir o raciocínio com histórico antigo irrelevante.
 4. **Idempotência semanal:** a restrição `UNIQUE (week_start, week_end)` em `WEEKLY_LOGS` impede a duplicação de registros caso a automação precise ser reexecutada no mesmo domingo.
 
 ## 6. Integração observada nos workflows
