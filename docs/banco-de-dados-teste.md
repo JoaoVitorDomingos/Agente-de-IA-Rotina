@@ -1,8 +1,8 @@
 # Banco PostgreSQL de teste do Chronus
 
-Este documento descreve a infraestrutura PostgreSQL local adicionada ao Chronus na branch `feat/memory`, incluindo inicialização com Docker Compose, configuração de acesso, estrutura relacional, funções de memória e procedimentos de inspeção e validação.
+Este documento descreve a infraestrutura PostgreSQL local do Chronus, incluindo inicialização com Docker Compose, configuração de acesso, estrutura relacional, funções de memória e procedimentos de inspeção e validação.
 
-> **Escopo:** este banco é um ambiente local de desenvolvimento/testes. Ele não representa um banco de produção e não implementa, por si só, a integração final de escrita no workflow do n8n.
+> **Escopo:** este banco é um ambiente local de desenvolvimento e testes. Ele não representa, por si só, o banco de dados de produção.
 
 ## 1. Visão geral
 
@@ -134,13 +134,13 @@ Não coloque senhas em nodes, arquivos versionados ou documentação. Armazene-a
 
 ## 5. Estrutura de diretórios e ordem de aplicação
 
-Os scripts SQL ficam em `db/migrations/` e devem ser aplicados nesta ordem:
+Os scripts SQL ficam em `db/migrations/`. A base do schema e as funções de produção devem ser aplicadas nesta ordem:
 
 1. `001_create_memory_tables.sql` — cria as tabelas e índices do schema `public`.
-2. `002_create_read_function` — cria o schema `private` e a função de leitura.
-3. `003_create_write_function` — cria a função de escrita.
+2. `002_create_read_function.sql` — cria o schema `private` e a função de leitura.
+3. `003_create_write_function.sql` — cria a função de escrita.
 
-Os dois últimos arquivos são scripts SQL sem extensão de arquivo no commit atual. Abra-os como texto SQL no pgAdmin ou execute-os com `psql`.
+Além das três migrações principais, estão disponíveis duas funções auxiliares de teste: `private.qry_test_read_agent_memory()` e `private.qry_test_write_agent_memory(p_data jsonb)`, definidas em `004_create_test_read_function.sql` e `004_create_test_write_function.sql`.
 
 ### Aplicar pelo pgAdmin 4
 
@@ -156,11 +156,18 @@ A partir da raiz do repositório, com o container em execução:
 
 ```bash
 docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d chronus_test < db/migrations/001_create_memory_tables.sql
-docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d chronus_test < db/migrations/002_create_read_function
-docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d chronus_test < db/migrations/003_create_write_function
+docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d chronus_test < db/migrations/002_create_read_function.sql
+docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d chronus_test < db/migrations/003_create_write_function.sql
 ```
 
 A opção `ON_ERROR_STOP=1` interrompe a execução quando um script encontra um erro.
+
+### Funções auxiliares de teste
+
+- `private.qry_test_read_agent_memory()` fornece um retorno sintético para testar a leitura.
+- `private.qry_test_write_agent_memory(p_data jsonb)` executa a função de escrita dentro de uma subtransação e provoca rollback deliberadamente, retornando `rolled_back = true`. Ela permite validar o processamento sem manter alterações nas tabelas.
+
+Essas funções são auxiliares e não substituem `private.qry_read_agent_memory()` e `private.qry_write_agent_memory(p_data jsonb)`.
 
 ## 6. Modelo relacional
 
@@ -426,7 +433,7 @@ Confirme que a transação terminou com `ROLLBACK`. Não substitua por `COMMIT` 
 
 ## 9. Integração com n8n: parâmetros de conexão
 
-O n8n acessa o serviço pela rede Docker compartilhada, usando a porta interna `5432`. A conexão do pgAdmin no computador usa a porta publicada `5433`.
+O serviço pode ser acessado por aplicações na rede Docker compartilhada, usando a porta interna `5432`. A conexão do pgAdmin no computador usa a porta publicada `5433`.
 
 A leitura pode ser chamada pelo nó PostgreSQL com:
 
@@ -434,7 +441,7 @@ A leitura pode ser chamada pelo nó PostgreSQL com:
 SELECT private.qry_read_agent_memory();
 ```
 
-A escrita, quando o workflow for implementado, deve passar o payload como parâmetro JSONB, evitando interpolar conteúdo dinâmico diretamente no SQL:
+A escrita deve passar o payload como parâmetro JSONB, evitando interpolar conteúdo dinâmico diretamente no SQL:
 
 ```sql
 SELECT *
@@ -443,7 +450,7 @@ FROM private.qry_write_agent_memory($1::jsonb);
 
 O parâmetro deve ser enviado como JSON serializado. As datas `week_start` e `week_end` são responsabilidade do workflow/determinismo do n8n, e não devem ser inferidas pelo modelo.
 
-> A infraestrutura e as funções SQL estão versionadas neste repositório. A ligação final do nó de escrita ao ramo de execução do workflow é uma etapa separada; este documento não afirma que essa automação já esteja ativa.
+
 
 ## 10. Segurança e limites do ambiente
 

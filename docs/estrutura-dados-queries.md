@@ -1,6 +1,6 @@
 # Estrutura de Dados para Queries
 
-Este documento especifica os contratos de entrada e saída das queries SQL utilizadas pelo fluxo do **n8n** para ler e persistir a memória de longo prazo do agente **Chronus** no **Supabase (PostgreSQL)**.
+Este documento especifica os contratos de entrada e saída das queries SQL utilizadas pelo fluxo do **n8n** para ler e persistir a memória de longo prazo do agente **Chronus** no **PostgreSQL**.
 
 ---
 
@@ -10,7 +10,7 @@ Executada **antes** da chamada ao Agente de IA para carregar o contexto históri
 
 ### Estrutura Retornada (Output)
 
-A query retorna **1 linha** contendo **3 colunas** em formato JSON (`recent_weeks`, `top_gaps` e `active_traits`).
+A função retorna um único valor `jsonb` com três propriedades: `recent_weeks`, `top_gaps` e `active_traits`. Para consultar o valor com um nome de coluna explícito, utilize `SELECT private.qry_read_agent_memory() AS memory;`.
 
 #### Exemplo de Retorno
 
@@ -99,11 +99,11 @@ A query retorna **1 linha** contendo **3 colunas** em formato JSON (`recent_week
 
 ## 2. Query de Escrita
 
-Executada **após** o Agente de IA gerar a análise, o plano de ação e os dados estruturados de memória (e bloqueada quando `is_test = true`).
+Executada após a geração da análise e do plano de ação, quando os dados estruturados de memória estiverem disponíveis. A função `private.qry_write_agent_memory(p_data jsonb)` recebe o objeto JSONB descrito nesta seção; ela não recebe um parâmetro `is_test`.
 
 ### Estrutura Esperada como Entrada (`$1::jsonb`)
 
-A query recebe um único parâmetro JSONB (`$1`) contendo o resumo da semana, o novo plano de ação, as brechas identificadas e eventuais atualizações de características do usuário.
+A função recebe um único parâmetro JSONB (`$1`) contendo o resumo da semana, o novo plano de ação, as brechas identificadas e eventuais atualizações de características do usuário.
 
 #### Exemplo de Payload de Entrada
 

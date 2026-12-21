@@ -2,28 +2,25 @@
 
 ```mermaid
 flowchart LR
-    A((1. Trigger)) -->|Domingo 11:50| B[2. Cálculo de Datas]
-    B -->|Range Semanal| C[3. Conexão Notion]
-    C -->|Obter Rotinas| D1[Database 2: Rotina Diária]
-    C -->|Obter Resumos| D2[Database 3: Análise]
-    D1 --> E[4. Tratamento de Dados]
-    D2 --> E
+    A((1. Trigger)) -->|Domingo 09:50| B[2. Cálculo de Datas]
+    B --> C[3. Notion]
+    C --> D[4. Tratamento de dados]
+    B -->|Range / Contexto| M[5. Leitura de memória]
+    D --> X[6. Contexto]
+    M --> X
+    X --> F[7. Agente de IA Chronus]
 
-    B -->|Range / Contexto| M1[5. Leitura Memória qry_read_agent_memory]
-    M1 -->|JSON Memória| M2[6. Formatar Bloco Memória]
+    F -->|Enviar relatório| G[8. Criação do PDF]
+    G --> H[9. Obter PDF]
+    H --> I[10. Telegram]
 
-    E -->|Payload Semana| F[7. Agente de IA Chronus]
-    M2 -->|Bloco Memória| F
-
-    F -->|Relatório + Dados Memória| G[8. Gerador de PDF]
-    G -->|Mensagem + Anexo PDF| H[9. Telegram]
-
-    H -->|Entrega Concluída| M3[10. Preparar JSON Escrita]
-    M3 -->|JSON $1| M4[11. Escrita Memória qry_write_agent_memory]
-
+    F -->|Salvar memória| J[11. Preparar JSON de escrita]
+    J --> K[12. Escrita da memória]
 ```
 
 [Diagrama](../mermaid/fluxo-geral.mmd)
+
+[Diagrama do fluxo de dados do Notion](../mermaid/fluxo-notion.mmd)
 
 ---
 
@@ -31,77 +28,88 @@ flowchart LR
 
 ### 1. Trigger (Disparo)
 
-- **Frequência:** Semanal, executado **todo domingo às 11:50**.
+- **Frequência:** Semanal, executado **todo domingo às 09:50**.
 - **Intervalo de Análise:** A semana anterior completa, cobrindo de **domingo passado até sábado (dia imediatamente anterior)**.
+- **Fuso horário:** o horário efetivo depende da configuração de timezone da instância n8n.
 
-### 2. Cálculo Dinâmico de Datas (Ponto de Atenção)
+### 2. Cálculo Dinâmico de Datas
 
-- **Função:** Nó de código (JavaScript/Code Node) executado antes da busca no Notion.
-- **Objetivo:** Calcular dinamicamente as variáveis de data inicial (`start_date`) e data final (`end_date`) formatadas (ISO 8601 / `YYYY-MM-DD`) para garantir que o filtro traga estritamente a semana correta sem puxar históricos desnecessários.
+- **Função:** Código JavaScript executado antes das consultas ao Notion e à memória.
+- **Objetivo:** Calcular dinamicamente as datas inicial (`start_date`) e final (`end_date`) do período semanal, além da data atual, formatadas para uso nos filtros e no contexto.
+- **Saída:** intervalo da semana anterior completa, de domingo a sábado.
 
 ### 3. Conexão e Busca no Notion (Estrutura Multi-Database)
 
-A busca realiza a extração do range de datas em **dois databases distintos**:
+A busca realiza a extração do período em dois databases distintos, em ramos independentes que se reencontram em uma etapa de Merge:
 
 - **Database 2 (Rotina Diária):**
-  - **Retorno:** Múltiplos itens (todas as atividades individuais da semana).
-  - **Foco de Análise:** Tarefas programadas, horários, status de conclusão (`Concluído: Sim/Não`) e o **campo de texto "Observações"** (anotações de exceções e desvios).
+  - **Retorno:** múltiplos itens, correspondentes às atividades individuais da semana.
+  - **Foco de análise:** tarefas programadas, horários, status de conclusão (`Concluído: Sim/Não`) e o campo de texto **Observações**.
 
 - **Database 3 (Análise):**
-  - **Retorno:** **7 itens** (um item consolidado para cada dia da semana).
-  - **Foco de Análise:** Métrica de produtividade do dia, dados utilizados para os gráficos e o **Resumo Diário registrado na página**.
+  - **Retorno:** registros diários de análise e o conteúdo Markdown das páginas.
+  - **Foco de análise:** métricas de produtividade, dados utilizados nos gráficos e resumos diários registrados nas páginas.
 
-### 4. Tratamento e Limpeza de Dados (Nó Intermediário)
+O fluxo de consulta e consolidação dos dados do Notion está representado abaixo:
 
-- **Função:** Filtro e formatador de JSON (Item Lists / Code Node).
-- **Objetivo:** Limpar a estrutura bruta da API do Notion, extraindo apenas o payload relevante para a IA, otimizando o consumo de tokens e evitando alucinações.
-- **Saída esperada:** Um JSON consolidado unindo as tarefas do Database 2 com seus respectivos resumos diários do Database 3.
+```mermaid
+flowchart TD
+    A[2. Cálculo de Datas] --> B[GET Rotina: Database Rotina Diária]
+    B --> D[Merge]
+    A --> C[GET Analise: Database Análise]
+    C --> E[GET conteudo.md]
+    E --> D
+    D --> F[Tratamento de dados]
+    F --> G[Contexto]
+```
+
+[Diagrama do fluxo de dados do Notion](../mermaid/fluxo-notion.mmd)
+
+### 4. Tratamento de Dados
+
+- **Objetivo:** limpar a estrutura bruta retornada pela API, extrair o payload relevante para a IA e reduzir dados desnecessários.
+- **Saída esperada:** dados das rotinas e seus respectivos conteúdos/resumos de análise, consolidados para o período.
 
 ### 5. Leitura de Memória
 
-- **Função:** Consulta estruturada no banco de dados (Supabase / PostgreSQL) executada antes da chamada do agente.
-- **Objetivo:** Recuperar as últimas semanas analisadas (checkpoint `resume`, plano de ação anterior e ocorrências/fechamento de brechas), as brechas mais recorrentes (`gaps`) e as características ativas do usuário (`user_traits`).
+- **Função:** consulta PostgreSQL que executa `SELECT private.qry_read_agent_memory() AS memory;`.
+- **Objetivo:** recuperar as semanas recentes (`resume`, plano de ação anterior e ocorrências/fechamento de brechas), as brechas recorrentes (`top_gaps`) e as características ativas (`active_traits`).
+- **Retorno:** um objeto JSONB com `recent_weeks`, `top_gaps` e `active_traits`, disponibilizado sob a propriedade `memory`.
 
-### 6. Formatar Bloco de Memória
+### 6. Contexto
 
-- **Função:** Nó de formatação no n8n.
-- **Objetivo:** Converter o retorno JSON da `qry_read_agent_memory` em um bloco de texto objetivo e enxuto para ser injetado no contexto do Chronus junto ao payload da semana.
+- **Entradas:** recebe os dados tratados do Notion e o resultado da leitura da memória.
+- **Objetivo:** reunir o payload da semana e a memória recuperada em um único contexto para o agente.
+- **Saída:** contexto consolidado encaminhado ao Agente de IA Chronus.
 
 ### 7. Agente de IA (Chronus)
 
-Processa o histórico da semana e a memória recuperada para calcular duas métricas fundamentais:
+- **Entrada:** contexto consolidado com os dados da semana e a memória recuperada.
+- **Processamento:** analisa a semana considerando produtividade, observações, resumos diários e histórico de memória.
+- **Output:** produz o relatório da semana e os dados estruturados necessários para a persistência da memória.
 
-- **Produtividade Pura:** Porcentagem fria de tarefas marcadas como concluídas no Database 2.
-- **Produtividade Real:** Cálculo qualitativo baseado na leitura das **Observações (DB 2)** e do **Resumo Diário (DB 3)**. A IA identifica se uma tarefa deixou de ser feita porque foi substituída por outra necessidade real, ajustando a métrica sem penalizar o usuário.
+### 8. Criação do Documento PDF
 
-**Output da IA:**
+- **Função:** envia o relatório em Markdown ao serviço de geração de PDF.
+- **Objetivo:** solicitar a criação do documento que será anexado à mensagem de entrega.
 
-1. **Resumo Geral da Semana** (visão macro).
-2. **Brechas de Procrastinação & Pontos de Falha** (horários ou padrões recorrentes de baixa execução).
-3. **Feedbacks Positivos** (reconhecimento de constância).
-4. **Sugestões e Ideias de Melhoria** para a próxima semana (plano de ação).
-5. **Dados Estruturados de Memória** para posterior persistência após a conclusão do fluxo.
+### 9. Obtenção do PDF
 
-### 8. Geração do Documento PDF
+- **Função:** recupera o arquivo gerado em formato binário.
+- **Objetivo:** preparar o documento para ser enviado como anexo.
 
-- **Função:** Nó de conversão (HTML to PDF / Markdown to PDF).
-- **Objetivo:** Receber a análise completa formatada em Markdown gerada pela IA e converter em um arquivo PDF binário para ser anexado ao envio.
+### 10. Telegram (Entrega)
 
-### 9. Telegram (Entrega)
+- **Destino:** grupo do Telegram configurado com tópicos (supergrupo).
+- **Entrega final:** envia a mensagem de conclusão da análise e o arquivo PDF ao tópico configurado.
 
-- **Destino:** Grupo do Telegram configurado com **Tópicos (Supergrupo)**.
-- **Configuração do Nó:**
-- **Chat ID:** ID numérico do grupo (ex: `-100xxxxxxxxxx`).
-- **Message Thread ID:** ID específico do tópico/canal criado para o bot.
+### 11. Preparar JSON de Escrita
 
-- **Entrega final:** Mensagem formatada no tópico informando a conclusão da análise + arquivo **PDF** anexado.
+- **Função:** valida e organiza os campos estruturados de memória produzidos pelo agente.
+- **Objetivo:** montar o objeto JSON esperado pela função SQL, contendo o período semanal, `resume`, `action_plan`, `week_gaps` e `traits`.
 
-### 10. Preparar JSON de Escrita
+### 12. Escrita de Memória
 
-- **Função:** Nó de preparação/validação executado **somente após** o envio no Telegram ser concluído.
-- **Objetivo:** Montar o payload JSON estrito conforme o contrato da query (checkpoint semanal, plano de ação, brechas da semana, ações que fecharam brechas e características do usuário), sem depender de decisão do LLM sobre quando salvar e evitando gravações parciais em caso de falha nas etapas anteriores.
-
-### 11. Escrita de Memória
-
-- **Função:** Execução da query transacional no Supabase/PostgreSQL ao final do fluxo.
-- **Objetivo:** Persistir `weekly_logs`, atualizar/incrementar `gaps`, registrar as ocorrências em `weekly_gaps` e versionar/atualizar `user_traits` preservando o histórico.
+- **Função:** executa `private.qry_write_agent_memory(p_data jsonb)` com o payload preparado.
+- **Objetivo:** persistir o checkpoint semanal, relacionar as brechas à semana e manter o histórico de características.
+- **Observação:** este ramo parte diretamente da saída do Agente de IA; a escrita não é uma etapa condicionada à conclusão do envio pelo Telegram.
