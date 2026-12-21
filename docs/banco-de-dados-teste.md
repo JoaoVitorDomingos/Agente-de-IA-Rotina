@@ -2,7 +2,7 @@
 
 Este documento descreve a infraestrutura PostgreSQL local adicionada ao Chronus na branch `feat/memory`, incluindo inicialização com Docker Compose, configuração de acesso, estrutura relacional, funções de memória e procedimentos de inspeção e validação.
 
-> **Escopo:** este banco é um ambiente local de desenvolvimento/testes. Ele não representa um banco de produção e não implementa, por si só, a integração final de escrita no workflow do n8n.
+> **Escopo:** este banco é um ambiente local de desenvolvimento/testes. O `Chronus - Test.json` contém nós conectados a esse banco para leitura e escrita. O `Chronus - main.json` representa o workflow de produção e utiliza suas próprias credenciais PostgreSQL; este documento não presume que o banco Docker local seja o banco de produção.
 
 ## 1. Visão geral
 
@@ -134,13 +134,13 @@ Não coloque senhas em nodes, arquivos versionados ou documentação. Armazene-a
 
 ## 5. Estrutura de diretórios e ordem de aplicação
 
-Os scripts SQL ficam em `db/migrations/` e devem ser aplicados nesta ordem:
+Os scripts SQL ficam em `db/migrations/`. A base do schema e as funções de produção devem ser aplicadas nesta ordem:
 
 1. `001_create_memory_tables.sql` — cria as tabelas e índices do schema `public`.
 2. `002_create_read_function` — cria o schema `private` e a função de leitura.
 3. `003_create_write_function` — cria a função de escrita.
 
-Os dois últimos arquivos são scripts SQL sem extensão de arquivo no commit atual. Abra-os como texto SQL no pgAdmin ou execute-os com `psql`.
+Confira os nomes exatos dos arquivos no diretório `db/migrations/`; alguns scripts de função podem estar versionados sem a extensão `.sql`. Além das três etapas-base, o repositório contém funções auxiliares de teste: `qry_test_read_agent_memory()` e `qry_test_write_agent_memory(p_data jsonb)`. Os arquivos de teste possuem prefixo numérico `004` próprio; como há dois scripts com esse prefixo, aplique-os como scripts auxiliares identificados pelo nome, e não como uma sequência de migração numerada única.
 
 ### Aplicar pelo pgAdmin 4
 
@@ -160,7 +160,7 @@ docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d
 docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d chronus_test < db/migrations/003_create_write_function
 ```
 
-A opção `ON_ERROR_STOP=1` interrompe a execução quando um script encontra um erro.
+A opção `ON_ERROR_STOP=1` interrompe a execução quando um script encontra um erro.\n\n### Funções auxiliares de teste\n\n- `private.qry_test_read_agent_memory()` fornece um retorno sintético para testar o caminho de leitura.\n- `private.qry_test_write_agent_memory(p_data jsonb)` executa a função de escrita dentro de uma subtransação e provoca rollback deliberadamente, retornando a indicação `rolled_back`. Ela permite validar o processamento sem manter alterações nas tabelas.\n\nEssas funções são auxiliares e não substituem as funções normais `qry_read_agent_memory()` e `qry_write_agent_memory()`. No `Chronus - Test.json`, existem nós para ambas as modalidades; confira as conexões do workflow para distinguir os nós que participam do caminho principal dos nós de teste isolado.
 
 ## 6. Modelo relacional
 
@@ -434,7 +434,7 @@ A leitura pode ser chamada pelo nó PostgreSQL com:
 SELECT private.qry_read_agent_memory();
 ```
 
-A escrita, quando o workflow for implementado, deve passar o payload como parâmetro JSONB, evitando interpolar conteúdo dinâmico diretamente no SQL:
+A escrita deve passar o payload como parâmetro JSONB, evitando interpolar conteúdo dinâmico diretamente no SQL:
 
 ```sql
 SELECT *
@@ -443,7 +443,7 @@ FROM private.qry_write_agent_memory($1::jsonb);
 
 O parâmetro deve ser enviado como JSON serializado. As datas `week_start` e `week_end` são responsabilidade do workflow/determinismo do n8n, e não devem ser inferidas pelo modelo.
 
-> A infraestrutura e as funções SQL estão versionadas neste repositório. A ligação final do nó de escrita ao ramo de execução do workflow é uma etapa separada; este documento não afirma que essa automação já esteja ativa.
+> No workflow de teste exportado, o caminho conectado de memória inclui nós PostgreSQL de leitura e escrita. Há também nós específicos para funções de teste/rollback; a presença desses nós no JSON não significa que estejam conectados ao caminho principal. O workflow de produção possui seus próprios nós de leitura e escrita.
 
 ## 10. Segurança e limites do ambiente
 
