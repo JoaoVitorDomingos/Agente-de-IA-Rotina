@@ -1,6 +1,6 @@
 # Estrutura de Dados para Queries
 
-Este documento especifica os contratos de entrada e saída das queries SQL utilizadas pelo fluxo do **n8n** para ler e persistir a memória de longo prazo do agente **Chronus** no **Supabase (PostgreSQL)**.
+Este documento especifica os contratos de entrada e saída das queries SQL utilizadas pelo fluxo do **n8n** para ler e persistir a memória de longo prazo do agente **Chronus** no **PostgreSQL**.
 
 ---
 
@@ -103,7 +103,7 @@ Executada no ramo de memória após o Agente de IA gerar a análise, o plano de 
 
 ### Estrutura Esperada como Entrada (`$1::jsonb`)
 
-A query recebe um único parâmetro JSONB (`$1`) contendo o resumo da semana, o novo plano de ação, as brechas identificadas e eventuais atualizações de características do usuário.
+A função recebe um único parâmetro JSONB (`$1`) contendo o resumo da semana, o novo plano de ação, as brechas identificadas e eventuais atualizações de características do usuário.
 
 #### Exemplo de Payload de Entrada
 
