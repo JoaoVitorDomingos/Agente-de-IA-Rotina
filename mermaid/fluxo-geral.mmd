@@ -1,15 +1,19 @@
-flowchart TD
-    A((1. Trigger semanal)) -->|Domingo 09:50 configurado| B[2. Cálculo de datas]
-    B --> C[3. Busca no Notion]
-    C --> D[4. Tratamento e consolidação]
-    B --> M1[5. Leitura qry_read_agent_memory]
-    M1 --> M2[6. Nó Contexto: memória + semana]
-    D --> F[7. AI Agent Chronus]
-    M2 --> F
+flowchart LR
+    A((1. Trigger)) -->|Domingo 09:50| B[2. Cálculo de Datas]
+    B -->|Range Semanal| C[3. Conexão Notion]
+    C -->|Obter Rotinas| D1[Database 2: Rotina Diária]
+    C -->|Obter Resumos| D2[Database 3: Análise]
+    D1 --> E[4. Tratamento de Dados]
+    D2 --> E
 
-    F -->|mensagem_telegram + relatorio_pdf_markdown| R1[8. Gerar PDF]
-    R1 --> R2[9. Recuperar PDF]
-    R2 --> R3[10. Enviar mensagem e PDF pelo Telegram]
+    B -->|Range / Contexto| M1[5. Leitura Memória qry_read_agent_memory]
+    M1 -->|JSON Memória| X[6. Contexto]
 
-    F -->|memory_write| W1[11. Preparar e validar memória]
-    W1 --> W2[12. qry_write_agent_memory]
+    E -->|Payload Semana| X
+    X -->|Contexto completo| F[7. Agente de IA Chronus]
+
+    F -->|Enviar relatório| G[8. Gerador de PDF]
+    G -->|Mensagem + Anexo PDF| H[9. Telegram]
+
+    F -->|Salvar memória| M3[10. Preparar JSON Escrita]
+    M3 -->|JSON $1| M4[11. Escrita Memória qry_write_agent_memory]
