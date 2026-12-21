@@ -1,4 +1,3 @@
-
 CREATE SCHEMA IF NOT EXISTS private;
 
 CREATE OR REPLACE FUNCTION private.qry_read_agent_memory()

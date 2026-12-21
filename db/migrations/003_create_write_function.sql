@@ -1,4 +1,3 @@
-
 CREATE OR REPLACE FUNCTION private.qry_write_agent_memory(p_data jsonb)
 RETURNS TABLE (
     weekly_log_id bigint,
