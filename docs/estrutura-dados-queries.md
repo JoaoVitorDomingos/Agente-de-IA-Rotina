@@ -10,7 +10,7 @@ Executada **antes** da chamada ao Agente de IA para carregar o contexto históri
 
 ### Estrutura Retornada (Output)
 
-A função SQL retorna um único valor `jsonb` com três propriedades: `recent_weeks`, `top_gaps` e `active_traits`. No workflow, o nó PostgreSQL usa `SELECT private.qry_read_agent_memory() AS memory;`, portanto o resultado do nó é uma linha com uma coluna chamada `memory`, cujo valor contém esse objeto.
+A função retorna um único valor `jsonb` com três propriedades: `recent_weeks`, `top_gaps` e `active_traits`. Para consultar o valor com um nome de coluna explícito, utilize `SELECT private.qry_read_agent_memory() AS memory;`.
 
 #### Exemplo de Retorno
 
@@ -99,7 +99,7 @@ A função SQL retorna um único valor `jsonb` com três propriedades: `recent_w
 
 ## 2. Query de Escrita
 
-Executada no ramo de memória após o Agente de IA gerar a análise, o plano de ação e os dados estruturados. A função de produção `private.qry_write_agent_memory(p_data jsonb)` não recebe nem verifica um parâmetro `is_test`. Para testes com rollback, existe uma função separada, `private.qry_test_write_agent_memory(p_data jsonb)`, descrita em [Banco PostgreSQL de teste](./banco-de-dados-teste.md).
+Executada após a geração da análise e do plano de ação, quando os dados estruturados de memória estiverem disponíveis. A função `private.qry_write_agent_memory(p_data jsonb)` recebe o objeto JSONB descrito nesta seção; ela não recebe um parâmetro `is_test`.
 
 ### Estrutura Esperada como Entrada (`$1::jsonb`)
 
