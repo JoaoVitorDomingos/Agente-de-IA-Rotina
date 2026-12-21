@@ -160,7 +160,14 @@ docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d
 docker exec -i chronus-postgres-test psql -v ON_ERROR_STOP=1 -U chronus_admin -d chronus_test < db/migrations/003_create_write_function.sql
 ```
 
-A opção `ON_ERROR_STOP=1` interrompe a execução quando um script encontra um erro.\n\n### Funções auxiliares de teste\n\n- `private.qry_test_read_agent_memory()` fornece um retorno sintético para testar o caminho de leitura.\n- `private.qry_test_write_agent_memory(p_data jsonb)` executa a função de escrita dentro de uma subtransação e provoca rollback deliberadamente, retornando a indicação `rolled_back`. Ela permite validar o processamento sem manter alterações nas tabelas.\n\nEssas funções são auxiliares e não substituem as funções normais `qry_read_agent_memory()` e `qry_write_agent_memory()`. No `Chronus - Test.json`, existem nós para ambas as modalidades; confira as conexões do workflow para distinguir os nós que participam do caminho principal dos nós de teste isolado.
+A opção `ON_ERROR_STOP=1` interrompe a execução quando um script encontra um erro.
+
+### Funções auxiliares de teste
+
+- `private.qry_test_read_agent_memory()` fornece um retorno sintético para testar a leitura.
+- `private.qry_test_write_agent_memory(p_data jsonb)` executa a função de escrita dentro de uma subtransação e provoca rollback deliberadamente, retornando `rolled_back = true`. Ela permite validar o processamento sem manter alterações nas tabelas.
+
+Essas funções são auxiliares e não substituem `private.qry_read_agent_memory()` e `private.qry_write_agent_memory(p_data jsonb)`.
 
 ## 6. Modelo relacional
 
