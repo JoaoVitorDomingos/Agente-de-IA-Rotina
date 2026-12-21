@@ -10,7 +10,7 @@ Executada **antes** da chamada ao Agente de IA para carregar o contexto históri
 
 ### Estrutura Retornada (Output)
 
-A query retorna **1 linha** contendo **3 colunas** em formato JSON (`recent_weeks`, `top_gaps` e `active_traits`).
+A função SQL retorna um único valor `jsonb` com três propriedades: `recent_weeks`, `top_gaps` e `active_traits`. No workflow, o nó PostgreSQL usa `SELECT private.qry_read_agent_memory() AS memory;`, portanto o resultado do nó é uma linha com uma coluna chamada `memory`, cujo valor contém esse objeto.
 
 #### Exemplo de Retorno
 
@@ -99,7 +99,7 @@ A query retorna **1 linha** contendo **3 colunas** em formato JSON (`recent_week
 
 ## 2. Query de Escrita
 
-Executada **após** o Agente de IA gerar a análise, o plano de ação e os dados estruturados de memória (e bloqueada quando `is_test = true`).
+Executada no ramo de memória após o Agente de IA gerar a análise, o plano de ação e os dados estruturados. A função de produção `private.qry_write_agent_memory(p_data jsonb)` não recebe nem verifica um parâmetro `is_test`. Para testes com rollback, existe uma função separada, `private.qry_test_write_agent_memory(p_data jsonb)`, descrita em [Banco PostgreSQL de teste](./banco-de-dados-teste.md).
 
 ### Estrutura Esperada como Entrada (`$1::jsonb`)
 
@@ -175,3 +175,14 @@ Ao finalizar a transação, `qry_write_agent_memory` retorna 1 linha de resumo d
   "traits_inserted": 1
 }
 ```
+
+
+### Envelope retornado pelo nó PostgreSQL
+
+No workflow, a consulta usa o alias `memory`. Assim, ao inspecionar a saída do nó, as três listas ficam dentro de `memory`; não são três colunas independentes.
+
+```sql
+SELECT private.qry_read_agent_memory() AS memory;
+```
+
+A função limita `recent_weeks` a **duas** semanas, `top_gaps` a até dez itens e retorna somente `user_traits` ativos.
