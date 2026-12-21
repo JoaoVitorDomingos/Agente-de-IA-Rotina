@@ -11,13 +11,13 @@ O sistema de memória tem como objetivo fazer com que o Chronus deixe de tratar 
 * **Identificar padrões e recorrências:** reconhecer as brechas mais comuns do usuário, em quais dias ou horários elas costumam aparecer e se uma brecha que havia sido fechada voltou a ocorrer.
 * **Conhecer o perfil do usuário ao longo do tempo:** registrar características comportamentais aprendidas sobre o usuário sem apagar o histórico antigo, permitindo traçar um perfil evolutivo em funcionalidades futuras.
 
-## 2. Banco de Dados Escolhido: Supabase (PostgreSQL / SQL)
+## 2. Banco de Dados: PostgreSQL
 
-Foi escolhido o **Supabase** com estrutura **relacional (SQL / PostgreSQL)** pelos seguintes motivos:
+A memória utiliza um banco **PostgreSQL** com estrutura relacional pelos seguintes motivos:
 
 * **Previsibilidade e consultas exatas:** permite ordenar semanas cronologicamente, contar ocorrências de brechas e cruzar relacionamentos entre semanas, brechas e ações vencedoras com precisão.
 * **Integridade referencial:** evita a duplicidade de brechas escritas de formas diferentes e mantém o histórico devidamente relacionado.
-* **Integração nativa no n8n:** possibilita ler e gravar dados diretamente pelos nós de **Postgres** ou **Supabase** dentro do fluxo de automação.
+* **Integração com n8n:** possibilita ler e gravar dados diretamente pelos nós PostgreSQL dentro do fluxo de automação.
 
 ## 3. Estrutura do Banco de Dados
 
@@ -36,7 +36,7 @@ erDiagram
     GAPS ||--o{ WEEKLY_GAPS : "ocorre_em"
 
     WEEKLY_LOGS {
-        serial id PK
+        bigint id PK
         date week_start UK
         date week_end UK
         text resume
@@ -55,8 +55,8 @@ erDiagram
 
     WEEKLY_GAPS {
         serial id PK
-        int weekly_log_id FK
-        int gap_id FK
+        bigint weekly_log_id FK
+        bigint gap_id FK
         text when_it_happened
         boolean is_closed
         text closing_action
@@ -85,17 +85,17 @@ A arquitetura separa claramente o papel da **IA (interpretar e sintetizar)** da 
 * **Arquitetura escolhida:** Injeção prévia via queries no fluxo do n8n (antes do nó do AI Agent), em vez de permitir que o agente consulte o banco livremente via tools ou utilize o sub-nó padrão *Chat Memory*.
 * **Justificativa técnica:** garante previsibilidade total, evita que o agente esqueça de buscar dados ou execute consultas redundantes, reduz a latência e mantém o consumo de tokens sob controle.
 * **Dados carregados no contexto do Chronus:**
-  1. Os registros das **últimas 2 a 3 semanas** de `WEEKLY_LOGS` junto com suas ocorrências em `WEEKLY_GAPS` (trazendo o `resume` checkpoint, o `action_plan` anterior, as brechas recentes e as ações que fecharam brechas).
+  1. Os registros das **últimas 2 semanas** de `WEEKLY_LOGS` junto com suas ocorrências em `WEEKLY_GAPS` (trazendo o `resume` checkpoint, o `action_plan` anterior, as brechas recentes e as ações que fecharam brechas).
   2. O catálogo de brechas recorrentes (`GAPS`) ordenado por `occurrences DESC` (trazendo as `keywords` existentes para o agente reutilizar e evitar sinônimos duplicados).
   3. Todas as características atualmente ativas em `USER_TRAITS` (`WHERE is_active = true`).
 
 ### Etapa de Escrita (Após a Geração da Análise e Plano de Ação)
 
-* **Arquitetura escolhida:** O agente gera os dados de memória em **formato estruturado (JSON)** junto com sua saída (via *Structured Output*), e os nós do n8n executam as queries parametrizadas (`INSERT` / `UPSERT`) no Supabase.
+* **Arquitetura escolhida:** O agente gera os dados de memória em **formato estruturado (JSON)** junto com sua saída (via *Structured Output*), e os nós do n8n executam as queries parametrizadas (`INSERT` / `UPSERT`) no PostgreSQL.
 * **Dados persistidos a cada execução semanal:**
   1. Criação ou atualização do registro da semana em `WEEKLY_LOGS` com o checkpoint (`resume`) e o novo `action_plan`.
   2. Registro das brechas da semana em `WEEKLY_GAPS` (incluindo `when_it_happened`, `is_closed` e `closing_action` quando alguma brecha for fechada).
-  3. Atualização do catálogo `GAPS`: caso a `keyword` já exista, incrementa `occurrences + 1` e atualiza `last_week_end` e `summary_when`; caso seja inédita, insere uma nova brecha canônica.
+  3. Atualização do catálogo `GAPS`: caso a `keyword` já exista, atualiza `last_week_end` e `summary_when`; `occurrences` só é incrementado quando a relação entre a brecha e a semana é inserida pela primeira vez. Reprocessar a mesma semana/brecha atualiza a relação existente sem incrementar novamente.
   4. Atualização de `USER_TRAITS`: insere novas características ativas ou encerra (`is_active = false`, `ended_at`, `end_reason`) características antigas que mudaram.
 
 ## 5. Regras, Limites e Proteções
@@ -106,3 +106,16 @@ Para manter a memória limpa, confiável e econômica em tokens ao longo do temp
 2. **Padronização de palavras-chave (`keyword`):** as brechas no catálogo `GAPS` utilizam identificadores curtos em `snake_case` (ex.: `atraso_acordar`, `distracao_tarde`). O agente recebe a lista atual no prompt e é instruído a reutilizar chaves existentes sempre que o padrão identificado for o mesmo.
 3. **Janela de leitura limitada:** o prompt recebe apenas as **últimas 2 a 3 semanas** completas, o **Top 10 brechas mais recorrentes** e apenas as **características ativas** (`is_active = true`), evitando estourar o contexto ou poluir o raciocínio com histórico antigo irrelevante.
 4. **Idempotência semanal:** a restrição `UNIQUE (week_start, week_end)` em `WEEKLY_LOGS` impede a duplicação de registros caso a automação precise ser reexecutada no mesmo domingo.
+
+## 6. Integração observada nos workflows
+
+A leitura ocorre antes do AI Agent. O nó `Contexto` combina a memória retornada com o payload da semana e encaminha esse contexto ao agente.
+
+Depois do agente, o workflow se divide em dois ramos distintos:
+
+- **Relatório:** geração do PDF e envio pelo Telegram.
+- **Memória:** preparação/validação de `memory_write` e execução da função de escrita PostgreSQL.
+
+A escrita não está conectada como uma etapa posterior ao envio do Telegram. Os ramos partem da saída do agente; a configuração de execução do n8n determina a ordem em que são processados, portanto a topologia não deve ser interpretada como garantia de execução simultânea.
+
+Há também uma diferença de nomes entre os ambientes: produção usa `Cálculo das Datas`, enquanto o workflow de teste usa `Normalizar datas` (com caminho manual em `Datas Manuais`). O script `scripts/prepare-memory.js` referencia o nome de produção e precisa ser adaptado ao workflow de teste se for reutilizado sem alterações.
