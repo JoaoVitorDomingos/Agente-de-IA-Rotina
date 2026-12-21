@@ -175,14 +175,3 @@ Ao finalizar a transação, `qry_write_agent_memory` retorna 1 linha de resumo d
   "traits_inserted": 1
 }
 ```
-
-
-### Envelope retornado pelo nó PostgreSQL
-
-No workflow, a consulta usa o alias `memory`. Assim, ao inspecionar a saída do nó, as três listas ficam dentro de `memory`; não são três colunas independentes.
-
-```sql
-SELECT private.qry_read_agent_memory() AS memory;
-```
-
-A função limita `recent_weeks` a **duas** semanas, `top_gaps` a até dez itens e retorna somente `user_traits` ativos.
