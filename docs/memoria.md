@@ -54,9 +54,9 @@ erDiagram
     }
 
     WEEKLY_GAPS {
-        serial id PK
-        bigbigint weekly_log_id FK
-        bigbigint gap_id FK
+        bigserial id PK
+        bigint weekly_log_id FK
+        bigint gap_id FK
         text when_it_happened
         boolean is_closed
         text closing_action
@@ -64,7 +64,7 @@ erDiagram
     }
 
     USER_TRAITS {
-        serial id PK
+        bigserial id PK
         text trait_key
         text description
         boolean is_active
@@ -106,16 +106,3 @@ Para manter a memória limpa, confiável e econômica em tokens ao longo do temp
 2. **Padronização de palavras-chave (`keyword`):** as brechas no catálogo `GAPS` utilizam identificadores curtos em `snake_case` (ex.: `atraso_acordar`, `distracao_tarde`). O agente recebe a lista atual no prompt e é instruído a reutilizar chaves existentes sempre que o padrão identificado for o mesmo.
 3. **Janela de leitura limitada:** o prompt recebe apenas as **últimas 2 semanas** completas, o **Top 10 brechas mais recorrentes** e apenas as **características ativas** (`is_active = true`), evitando estourar o contexto ou poluir o raciocínio com histórico antigo irrelevante.
 4. **Idempotência semanal:** as restrições `UNIQUE (week_start, week_end)` em `WEEKLY_LOGS` e `UNIQUE (weekly_log_id, gap_id)` em `WEEKLY_GAPS` impedem duplicar o período e a mesma relação de brecha dentro da semana.
-
-## 6. Integração observada nos workflows
-
-A leitura ocorre antes do AI Agent. O nó `Contexto` combina a memória retornada com o payload da semana e encaminha esse contexto ao agente.
-
-Depois do agente, o workflow se divide em dois ramos distintos:
-
-- **Relatório:** geração do PDF e envio pelo Telegram.
-- **Memória:** preparação/validação de `memory_write` e execução da função de escrita PostgreSQL.
-
-A escrita não está conectada como uma etapa posterior ao envio do Telegram. Os ramos partem da saída do agente; a configuração de execução do n8n determina a ordem em que são processados, portanto a topologia não deve ser interpretada como garantia de execução simultânea.
-
-Há também uma diferença de nomes entre os ambientes: produção usa `Cálculo das Datas`, enquanto o workflow de teste usa `Normalizar datas` (com caminho manual em `Datas Manuais`). O script `scripts/prepare-memory.js` referencia o nome de produção e precisa ser adaptado ao workflow de teste se for reutilizado sem alterações.
